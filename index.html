@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Firer — Navegador</title>
+  <style>
+    :root{
+      --accent:#0b5a6f;
+      --glass: rgba(255,255,255,0.85);
+      --glass-dark: rgba(0,0,0,0.25);
+      --radius:40px;
+      --safe-padding:16px;
+    }
+    html,body{height:100%;margin:0;font-family: 'Georgia', serif;color:#fff}
+    body{
+      background: url('https://static.nationalgeographicbrasil.com/files/styles/image_3200/public/nationalgeographic_2744025.webp?w=1600&h=900') center/cover no-repeat fixed;
+      -webkit-font-smoothing:antialiased;display:flex;flex-direction:column;align-items:stretch;
+    }
+    /* Top faux address/tab bar */
+    .topbar{height:64px;padding:10px var(--safe-padding);display:flex;align-items:center;gap:12px}
+    .tab{flex:1;max-width:820px;margin:0 auto;display:flex;align-items:center;gap:12px;background:rgba(255,255,255,0.9);border-radius:999px;padding:8px 14px;box-shadow:0 6px 24px rgba(0,0,0,0.25)}
+    .tab .controls{display:flex;gap:8px;align-items:center}
+    .dot{width:12px;height:12px;border-radius:50%}
+    .dot.red{background:#ff5f56}
+    .dot.yellow{background:#ffbd2e}
+    .dot.green{background:#27c93f}
+    .address{flex:1;display:flex;align-items:center}
+    .address input{width:100%;border:none;background:transparent;outline:none;font-size:14px;color:#0b3944}
+
+    /* Hero */
+    .hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 20px}
+    h1{font-size:112px;margin:0 0 18px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.98);text-shadow:0 6px 18px rgba(0,0,0,0.4)}
+    .search-pill{width:min(880px,88%);background:var(--glass);border-radius:999px;padding:18px 28px;box-shadow:0 12px 40px rgba(0,0,0,0.45);display:flex;align-items:center;gap:16px}
+    .search-pill input{flex:1;border:none;background:transparent;padding:10px;font-size:28px;font-family: Georgia, serif;color:#09323b;outline:none}
+    .search-pill button{border:none;background:transparent;font-size:18px;padding:6px 12px;border-radius:8px;cursor:pointer}
+
+    /* Controls under search */
+    .hint{margin-top:12px;color:rgba(255,255,255,0.9);font-size:15px;text-shadow:0 2px 6px rgba(0,0,0,0.25)}
+
+    /* Browser chrome / iframe area */
+    .browser-window{position:fixed;left:14px;right:14px;top:84px;bottom:14px;border-radius:18px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,0.6);display:none;background:#fff}
+    .browser-toolbar{height:48px;background:linear-gradient(180deg,rgba(255,255,255,0.95),rgba(255,255,255,0.9));display:flex;align-items:center;gap:8px;padding:6px 12px}
+    .nav-btn{width:36px;height:36px;border-radius:8px;border:none;background:transparent;cursor:pointer}
+    .urlbar{flex:1;margin:0 10px;padding:6px 10px;border-radius:8px;border:1px solid rgba(0,0,0,0.08);background:#fff}
+    iframe{width:100%;height:calc(100% - 48px);border:0}
+
+    /* Small screens adjustments */
+    @media (max-width:600px){h1{font-size:64px}.search-pill input{font-size:18px}}
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="tab">
+      <div class="controls">
+        <span class="dot red"></span>
+        <span class="dot yellow"></span>
+        <span class="dot green"></span>
+      </div>
+      <div class="address">
+        <input id="miniAddr" type="text" placeholder="Pesquise no duckduckgo ou digite um URL" />
+      </div>
+      <button id="openBtn" title="Abrir" style="border:none;background:transparent;cursor:pointer;font-weight:700;color:#0b3944">Ir</button>
+    </div>
+  </div>
+
+  <main class="hero">
+    <h1>Firer</h1>
+    <form id="searchForm" class="search-pill" autocomplete="off">
+      <input id="searchInput" type="text" placeholder="Pesquise no duckduckgo ou digite um URL" aria-label="Pesquisar" />
+      <button type="submit">🔍︎</button>
+    </form>
+    <div class="hint">Uma interface simples inspirada no Firefox — digite um termo ou cole uma URL.</div>
+  </main>
+
+  <section class="browser-window" id="browserWindow">
+    <div class="browser-toolbar">
+      <button class="nav-btn" id="backBtn" title="Voltar">◀</button>
+      <button class="nav-btn" id="forwardBtn" title="Avançar">▶</button>
+      <button class="nav-btn" id="reloadBtn" title="Recarregar">⟳</button>
+      <input id="urlBar" class="urlbar" type="text" />
+      <button id="closeBtn" class="nav-btn" title="Fechar">✕</button>
+    </div>
+    <iframe id="webview" sandbox="allow-same-origin allow-scripts allow-forms allow-popups"></iframe>
+  </section>
+
+  <script>
+    const searchForm = document.getElementById('searchForm');
+    const searchInput = document.getElementById('searchInput');
+    const miniAddr = document.getElementById('miniAddr');
+    const openBtn = document.getElementById('openBtn');
+    const browserWindow = document.getElementById('browserWindow');
+    const webview = document.getElementById('webview');
+    const urlBar = document.getElementById('urlBar');
+    const backBtn = document.getElementById('backBtn');
+    const forwardBtn = document.getElementById('forwardBtn');
+    const reloadBtn = document.getElementById('reloadBtn');
+    const closeBtn = document.getElementById('closeBtn');
+
+    // Simple history stack (because iframe history is limited across origins)
+    const historyStack = [];
+    let historyIndex = -1;
+
+    function normalizeInput(text){
+      text = text.trim();
+      if(!text) return '';
+      // If looks like URL (contains dot and no spaces) or starts with http, use as URL
+      if(/^https?:\/\//i.test(text)) return text;
+      if(/^[^\s]+\.[^\s]+$/i.test(text)) return (text.startsWith('http')?text:'https://'+text);
+      // otherwise treat as search
+      return 'https://duckduckgo.com/?q=' + encodeURIComponent(text);
+    }
+
+    function openURL(text){
+      const url = normalizeInput(text);
+      if(!url) return;
+      // show browser chrome
+      browserWindow.style.display = 'block';
+      webview.src = url;
+      // push history
+      if(historyIndex === -1 || historyStack[historyIndex] !== url){
+        historyStack.splice(historyIndex+1);
+        historyStack.push(url);
+        historyIndex = historyStack.length-1;
+      }
+      updateToolbar();
+      urlBar.value = url;
+      miniAddr.value = text;
+    }
+
+    function updateToolbar(){
+      backBtn.disabled = historyIndex <= 0;
+      forwardBtn.disabled = historyIndex >= historyStack.length-1;
+    }
+
+    searchForm.addEventListener('submit', e=>{e.preventDefault(); openURL(searchInput.value)});
+    openBtn.addEventListener('click', ()=>openURL(miniAddr.value || searchInput.value));
+
+    backBtn.addEventListener('click', ()=>{
+      if(historyIndex>0){historyIndex--;webview.src = historyStack[historyIndex];urlBar.value = webview.src;updateToolbar();}
+    });
+    forwardBtn.addEventListener('click', ()=>{
+      if(historyIndex < historyStack.length-1){historyIndex++;webview.src = historyStack[historyIndex];urlBar.value = webview.src;updateToolbar();}
+    });
+    reloadBtn.addEventListener('click', ()=>{webview.src = webview.src});
+    closeBtn.addEventListener('click', ()=>{browserWindow.style.display='none';webview.src='about:blank'});
+
+    // allow editing the URL directly
+    urlBar.addEventListener('keydown', e=>{if(e.key==='Enter'){openURL(urlBar.value);}});
+
+    // allow clicking outside the browser window to return to hero
+    document.addEventListener('keydown', e=>{if(e.key==='Escape'){browserWindow.style.display='none';webview.src='about:blank'}});
+
+    // Sync mini address when typing in hero
+    searchInput.addEventListener('input', ()=>{miniAddr.value = searchInput.value});
+    miniAddr.addEventListener('input', ()=>{searchInput.value = miniAddr.value});
+  </script>
+</body>
+</html>
